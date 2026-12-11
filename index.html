@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guild Stall Inventory</title>
+<style>
+:root{--bg:#14161a;--panel:#1d2026;--line:#2c313a;--text:#e6e8eb;--muted:#9aa3ad;--accent:#d9a441;--good:#5fb37a;--bad:#d96459}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--text)}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--line);background:var(--panel)}
+h1{margin:0;font-size:20px}
+.sub{color:var(--muted);font-size:13px}
+main{padding:16px 20px;max-width:1200px;margin:0 auto}
+.controls{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+input,select,button{font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:7px 10px}
+input[type=search]{flex:1;min-width:180px}
+button{cursor:pointer}
+button:hover:not(:disabled){border-color:var(--accent)}
+button:disabled{opacity:.5;cursor:default}
+button.primary{background:var(--accent);color:#1a1a1a;border-color:var(--accent);font-weight:600}
+button.danger{color:var(--bad)}
+.seg{display:flex;gap:4px}
+.seg button.on{border-color:var(--accent);color:var(--accent)}
+.wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line)}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);cursor:pointer;user-select:none;white-space:nowrap}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+tr:last-child td{border-bottom:0}
+.tag{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;border:1px solid var(--line)}
+.tag.Finished{color:var(--good);border-color:var(--good)}
+.tag.Material{color:var(--accent);border-color:var(--accent)}
+.banner{padding:8px 12px;border-radius:6px;margin-bottom:12px;border:1px solid var(--line);background:var(--panel);color:var(--muted)}
+.banner.warn{border-color:var(--accent);color:var(--accent)}
+.banner.err{border-color:var(--bad);color:var(--bad)}
+.empty{text-align:center;color:var(--muted);padding:24px}
+.row-actions{white-space:nowrap;text-align:right}
+.row-actions button{padding:3px 8px;font-size:13px}
+dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:20px;width:min(420px,92vw)}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+dialog label{display:block;margin:10px 0 4px;font-size:13px;color:var(--muted)}
+dialog input,dialog select{width:100%;margin-top:4px}
+.dlg-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+.hidden{display:none!important}
+.dirty{color:var(--accent);font-size:13px}
+.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+</style>
+</head>
+<body>
+<header>
+  <div><h1 id="title">Guild Stall Inventory</h1><div class="sub" id="updated"></div></div>
+  <div class="bar">
+    <span class="dirty hidden" id="dirty">Unsaved changes</span>
+    <button id="addBtn" class="hidden">+ Add stack</button>
+    <button id="saveBtn" class="primary hidden">Save to GitHub</button>
+    <span class="sub hidden" id="who"></span>
+    <button id="loginBtn">Officer login</button>
+  </div>
+</header>
+<main>
+  <div id="banner" class="banner hidden"></div>
+  <div class="controls">
+    <input type="search" id="q" placeholder="Search items, holders, notes…">
+    <select id="cat"><option value="">All categories</option><option>Finished</option><option>Material</option></select>
+    <select id="holder"><option value="">All holders</option></select>
+    <div class="seg"><button data-view="stacks" class="on">Stacks</button><button data-view="totals">Totals by item</button></div>
+  </div>
+  <div class="wrap"><table><thead id="thead"></thead><tbody id="tbody"></tbody></table></div>
+</main>
+
+<dialog id="editDlg"><form method="dialog" id="editForm">
+  <h3 id="editTitle" style="margin-top:0">Edit stack</h3>
+  <label>Item name<input name="name" required list="itemNames" autocomplete="off"></label>
+  <label>Category<select name="category"><option>Finished</option><option>Material</option></select></label>
+  <label>Quantity<input name="quantity" type="number" min="0" step="1" required></label>
+  <label>Held by<input name="holder" required list="holderNames" autocomplete="off"></label>
+  <label>Price (optional)<input name="price" placeholder="e.g. 25g each"></label>
+  <label>Notes (optional)<input name="notes"></label>
+  <div class="dlg-actions"><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary">OK</button></div>
+</form></dialog>
+
+<dialog id="loginDlg"><form method="dialog">
+  <h3 style="margin-top:0">Officer login</h3>
+  <p class="sub">Paste your GitHub fine-grained token (Contents: read and write, this repo only). It's kept only for this browser tab.</p>
+  <label>Token<input name="token" type="password" autocomplete="off" required></label>
+  <div class="dlg-actions"><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary">Log in</button></div>
+</form></dialog>
+
+<datalist id="itemNames"></datalist><datalist id="holderNames"></datalist>
+
+<script>
+// ---- Settings -------------------------------------------------------------
+const CONFIG = {
+  title: 'Guild Stall Inventory',
+  owner: '',            // GitHub org/user that owns the repo. Auto-detected on GitHub Pages.
+  repo: '',             // Repo name. Auto-detected on GitHub Pages.
+  branch: 'main',
+  path: 'data/inventory.json',
+};
+// Shown only if data/inventory.json can't be loaded (e.g. opening the file locally).
+const SAMPLE = {updated:null,items:[
+  {name:'Iron Ore',category:'Material',quantity:40,holder:'Tom'},
+  {name:'Iron Ore',category:'Material',quantity:15,holder:'Brakka'},
+  {name:'Cured Hide',category:'Material',quantity:22,holder:'Lyssa'},
+  {name:'Bronze Shortsword',category:'Finished',quantity:3,holder:'Tom',price:'25g each'},
+  {name:'Leather Gloves',category:'Finished',quantity:6,holder:'Lyssa',price:'8g each'},
+  {name:'Leather Gloves',category:'Finished',quantity:2,holder:'Brakka',price:'8g each'},
+  {name:'Healing Draught',category:'Finished',quantity:12,holder:'Merrow',price:'5g each'},
+]};
+
+// ---- State ----------------------------------------------------------------
+let data = {updated:null, items:[]}, sha = null, login = '', dirty = false;
+let token = '';
+try { token = sessionStorage.getItem('ghToken') || ''; } catch {}
+let view = 'stacks', sort = {key:'name', dir:1}, editingId = null;
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const newId = () => Math.random().toString(36).slice(2, 10);
+
+function detectRepo() {
+  if (CONFIG.owner && CONFIG.repo) return;
+  if (location.hostname.endsWith('.github.io')) {
+    CONFIG.owner = location.hostname.split('.')[0];
+    const seg = location.pathname.split('/').filter(Boolean)[0];
+    CONFIG.repo = (seg && !seg.includes('.')) ? seg : `${CONFIG.owner}.github.io`;
+  }
+}
+
+function normalize(d) {
+  d = d || {};
+  d.items = (d.items || []).map(it => ({
+    id: it.id || newId(), name: it.name || '', category: it.category === 'Finished' ? 'Finished' : 'Material',
+    quantity: Number(it.quantity) || 0, holder: it.holder || '', price: it.price || '', notes: it.notes || '',
+  }));
+  return d;
+}
+
+function showBanner(msg, kind) { const b = $('banner'); b.textContent = msg; b.className = 'banner ' + (kind || ''); }
+function hideBanner() { $('banner').className = 'banner hidden'; }
+
+// ---- GitHub API -----------------------------------------------------------
+async function gh(path, opts = {}) {
+  const r = await fetch('https://api.github.com' + path, {
+    ...opts,
+    headers: {
+      'Accept': 'application/vnd.github+json',
+      'Authorization': 'Bearer ' + token,
+      'X-GitHub-Api-Version': '2022-11-28',
+      ...(opts.headers || {}),
+    },
+  });
+  if (!r.ok) {
+    let msg = r.statusText;
+    try { msg = (await r.json()).message || msg; } catch {}
+    const e = new Error(`${r.status} ${msg}`); e.status = r.status; throw e;
+  }
+  return r.json();
+}
+function b64decode(s) {
+  const bin = atob(s.replace(/\n/g, ''));
+  return new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0)));
+}
+function b64encode(str) {
+  const bytes = new TextEncoder().encode(str); let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+const fileUrl = () => `/repos/${CONFIG.owner}/${CONFIG.repo}/contents/${CONFIG.path}`;
+
+// ---- Loading & saving -----------------------------------------------------
+async function loadPublic() {
+  try {
+    const r = await fetch(CONFIG.path + '?t=' + Date.now(), {cache: 'no-store'});
+    if (!r.ok) throw new Error(r.status);
+    data = normalize(await r.json());
+  } catch {
+    data = normalize(JSON.parse(JSON.stringify(SAMPLE)));
+    showBanner(`Couldn't load ${CONFIG.path}, so this is sample data.`, 'warn');
+  }
+}
+
+async function loadFromApi() {
+  const f = await gh(fileUrl() + '?ref=' + encodeURIComponent(CONFIG.branch));
+  sha = f.sha;
+  data = normalize(JSON.parse(b64decode(f.content)));
+}
+
+async function doLogin(tok) {
+  token = tok;
+  try {
+    if (!CONFIG.owner || !CONFIG.repo) throw new Error('Repo not set. Fill in owner and repo in CONFIG at the top of index.html.');
+    login = (await gh('/user')).login;
+    await loadFromApi();
+    try { sessionStorage.setItem('ghToken', token); } catch {}
+    hideBanner();
+  } catch (e) {
+    token = ''; login = ''; sha = null;
+    try { sessionStorage.removeItem('ghToken'); } catch {}
+    showBanner('Login failed: ' + e.message, 'err');
+    if (!data.items.length) await loadPublic();
+  }
+  dirty = false; updateHeader(); render();
+}
+
+async function logout() {
+  if (dirty && !confirm('You have unsaved changes. Log out anyway?')) return;
+  token = ''; login = ''; sha = null; dirty = false;
+  try { sessionStorage.removeItem('ghToken'); } catch {}
+  hideBanner(); await loadPublic(); updateHeader(); render();
+}
+
+async function save() {
+  $('saveBtn').disabled = true;
+  const updated = new Date().toISOString();
+  const json = JSON.stringify({updated, items: data.items}, null, 2) + '\n';
+  try {
+    const r = await gh(fileUrl(), {
+      method: 'PUT',
+      body: JSON.stringify({message: `Update inventory (${login})`, content: b64encode(json), sha, branch: CONFIG.branch}),
+    });
+    sha = r.content.sha; data.updated = updated; dirty = false;
+    showBanner('Saved. The public page catches up within a few minutes.', '');
+  } catch (e) {
+    if (e.status === 409) showBanner('Someone else saved since you loaded this page. Note your changes, reload, and re-apply them.', 'err');
+    else showBanner('Save failed: ' + e.message, 'err');
+  }
+  updateHeader(); render();
+}
+
+// ---- Rendering ------------------------------------------------------------
+const COLS = {
+  stacks: [['name','Item'],['category','Category'],['quantity','Qty','num'],['holder','Held by'],['price','Price'],['notes','Notes']],
+  totals: [['name','Item'],['category','Category'],['quantity','Total','num'],['holders','Held by']],
+};
+
+function filtered() {
+  const q = $('q').value.trim().toLowerCase(), cat = $('cat').value, h = $('holder').value;
+  return data.items.filter(it =>
+    (!cat || it.category === cat) && (!h || it.holder === h) &&
+    (!q || [it.name, it.holder, it.notes, it.price].join(' ').toLowerCase().includes(q)));
+}
+
+function rows() {
+  let list = filtered();
+  if (view === 'totals') {
+    const m = new Map();
+    for (const it of list) {
+      const k = it.name.toLowerCase() + '|' + it.category;
+      if (!m.has(k)) m.set(k, {name: it.name, category: it.category, quantity: 0, parts: []});
+      const g = m.get(k); g.quantity += it.quantity; g.parts.push(`${it.holder} (${it.quantity})`);
+    }
+    list = [...m.values()].map(g => ({...g, holders: g.parts.join(', ')}));
+  }
+  const {key, dir} = sort;
+  return list.sort((a, b) => (typeof a[key] === 'number' ? a[key] - b[key] : String(a[key]).localeCompare(String(b[key]))) * dir);
+}
+
+function cell(k, v) { return k === 'category' ? `<span class="tag ${esc(v)}">${esc(v)}</span>` : esc(v); }
+
+function render() {
+  const cols = COLS[view], editing = !!login && view === 'stacks';
+  $('thead').innerHTML = '<tr>' + cols.map(([k, l, c]) =>
+    `<th data-k="${k}" class="${c || ''}">${l}${sort.key === k ? (sort.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('') +
+    (editing ? '<th></th>' : '') + '</tr>';
+
+  const rs = rows();
+  $('tbody').innerHTML = rs.length
+    ? rs.map(r => '<tr>' + cols.map(([k, , c]) => `<td class="${c || ''}">${cell(k, r[k])}</td>`).join('') +
+        (editing ? `<td class="row-actions"><button data-edit="${r.id}">Edit</button> <button class="danger" data-del="${r.id}" title="Remove">✕</button></td>` : '') +
+        '</tr>').join('')
+    : `<tr><td class="empty" colspan="${cols.length + (editing ? 1 : 0)}">No items match.</td></tr>`;
+
+  const holders = [...new Set(data.items.map(i => i.holder).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const cur = $('holder').value;
+  $('holder').innerHTML = '<option value="">All holders</option>' +
+    holders.map(h => `<option value="${esc(h)}"${h === cur ? ' selected' : ''}>${esc(h)}</option>`).join('');
+  $('holderNames').innerHTML = holders.map(h => `<option value="${esc(h)}">`).join('');
+  $('itemNames').innerHTML = [...new Set(data.items.map(i => i.name))].sort().map(n => `<option value="${esc(n)}">`).join('');
+  $('updated').textContent = data.updated ? 'Last updated ' + new Date(data.updated).toLocaleString() : '';
+}
+
+function updateHeader() {
+  $('loginBtn').textContent = login ? 'Log out' : 'Officer login';
+  ['addBtn', 'saveBtn', 'who'].forEach(id => $(id).classList.toggle('hidden', !login));
+  $('who').textContent = login ? 'Signed in as ' + login : '';
+  $('dirty').classList.toggle('hidden', !dirty);
+  $('saveBtn').disabled = !dirty;
+}
+
+function markDirty() { dirty = true; updateHeader(); render(); }
+
+// ---- Editing --------------------------------------------------------------
+function openEdit(id) {
+  editingId = id || null;
+  const it = data.items.find(i => i.id === id) || {name: '', category: 'Material', quantity: 1, holder: login ? '' : '', price: '', notes: ''};
+  const f = $('editForm');
+  for (const k of ['name', 'category', 'quantity', 'holder', 'price', 'notes']) f.elements[k].value = it[k];
+  $('editTitle').textContent = id ? 'Edit stack' : 'Add stack';
+  $('editDlg').returnValue = '';
+  $('editDlg').showModal();
+}
+
+$('editDlg').addEventListener('close', () => {
+  if ($('editDlg').returnValue !== 'ok') return;
+  const f = $('editForm').elements;
+  const v = {name: f.name.value.trim(), category: f.category.value, quantity: Math.max(0, parseInt(f.quantity.value, 10) || 0),
+             holder: f.holder.value.trim(), price: f.price.value.trim(), notes: f.notes.value.trim()};
+  if (editingId) Object.assign(data.items.find(i => i.id === editingId), v);
+  else data.items.push({id: newId(), ...v});
+  markDirty();
+});
+
+$('loginDlg').addEventListener('close', () => {
+  const tok = $('loginDlg').querySelector('input').value.trim();
+  $('loginDlg').querySelector('input').value = '';
+  if ($('loginDlg').returnValue === 'ok' && tok) doLogin(tok);
+});
+
+// ---- Events ---------------------------------------------------------------
+$('thead').onclick = e => {
+  const th = e.target.closest('th[data-k]'); if (!th) return;
+  const k = th.dataset.k;
+  sort = sort.key === k ? {key: k, dir: -sort.dir} : {key: k, dir: 1};
+  render();
+};
+['q', 'cat', 'holder'].forEach(id => $(id).addEventListener('input', render));
+document.querySelectorAll('.seg button').forEach(b => b.onclick = () => {
+  view = b.dataset.view;
+  document.querySelectorAll('.seg button').forEach(x => x.classList.toggle('on', x === b));
+  if (!COLS[view].some(c => c[0] === sort.key)) sort = {key: 'name', dir: 1};
+  render();
+});
+$('tbody').onclick = e => {
+  const btn = e.target.closest('button'); if (!btn) return;
+  if (btn.dataset.edit) openEdit(btn.dataset.edit);
+  if (btn.dataset.del) {
+    const it = data.items.find(i => i.id === btn.dataset.del);
+    if (it && confirm(`Remove ${it.quantity} × ${it.name} held by ${it.holder}?`)) {
+      data.items = data.items.filter(i => i.id !== it.id); markDirty();
+    }
+  }
+};
+$('addBtn').onclick = () => openEdit(null);
+$('saveBtn').onclick = save;
+$('loginBtn').onclick = () => {
+  if (login) return logout();
+  $('loginDlg').returnValue = '';
+  $('loginDlg').showModal();
+};
+window.addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+
+// ---- Start ----------------------------------------------------------------
+(async () => {
+  detectRepo();
+  document.title = CONFIG.title; $('title').textContent = CONFIG.title;
+  if (token) await doLogin(token); else await loadPublic();
+  updateHeader(); render();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+{
+  "updated": null,
+  "items": [
+    { "id": "a1", "name": "Iron Ore", "category": "Material", "quantity": 40, "holder": "Tom", "price": "", "notes": "Sample row" },
+    { "id": "a2", "name": "Iron Ore", "category": "Material", "quantity": 15, "holder": "Brakka", "price": "", "notes": "Sample row" },
+    { "id": "a3", "name": "Cured Hide", "category": "Material", "quantity": 22, "holder": "Lyssa", "price": "", "notes": "Sample row" },
+    { "id": "a4", "name": "Bronze Shortsword", "category": "Finished", "quantity": 3, "holder": "Tom", "price": "25g each", "notes": "Sample row" },
+    { "id": "a5", "name": "Leather Gloves", "category": "Finished", "quantity": 6, "holder": "Lyssa", "price": "8g each", "notes": "Sample row" },
+    { "id": "a6", "name": "Leather Gloves", "category": "Finished", "quantity": 2, "holder": "Brakka", "price": "8g each", "notes": "Sample row" },
+    { "id": "a7", "name": "Healing Draught", "category": "Finished", "quantity": 12, "holder": "Merrow", "price": "5g each", "notes": "Sample row" }
+  ]
+}
